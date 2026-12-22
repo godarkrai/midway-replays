@@ -1,0 +1,44 @@
+name: Update replays
+
+on:
+  schedule:
+    - cron: "23 * * * *" # every hour; GitHub can start it late
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: reader-${{ hashFiles('Cargo.lock', 'src/**') }}
+      - run: cargo build --release --locked
+      - name: Get the games saved so far
+        run: |
+          # If GitHub can't be reached this stops the job, so saved games are never replaced by an empty list.
+          saved=$(git ls-remote origin refs/heads/data)
+          if [ -n "$saved" ]; then
+            git fetch --depth 1 origin data
+            git worktree add --detach data FETCH_HEAD
+          fi
+      - run: node update.mjs
+      # The data branch only ever has one commit, so the repo stays small.
+      - name: Save
+        run: |
+          rm -f data/.git
+          cd data
+          git init -q -b data
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Update games"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
