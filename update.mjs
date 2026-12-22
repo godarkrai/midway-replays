@@ -16,7 +16,7 @@ const run = promisify(execFile);
 const READER = process.env.READER || "target/release/midway-replays";
 const DATA = process.env.DATA || "data";
 const MAX_REPLAYS = Number(process.env.MAX_REPLAYS || 12); // per run, about 25 MB each
-const KEEP = 10; // newest wins and newest losses to keep for each hero
+const KEEP = 10; // newest wins to keep for each hero. Losses saved before the job went wins-only stay too
 const PAGES = 10; // of OpenDota's processed games, 100 per page
 const MIDWAY = 19; // game_mode
 const REPLAY_URL = /^https?:\/\/replay\d+\.valve\.net\/570\/\d+_\d+\.dem\.bz2$/;
@@ -33,7 +33,7 @@ async function openDota(path, tries = 0) {
   return res.json();
 }
 
-/** Midway games among OpenDota's latest processed ones, newest first. */
+/** Midway wins among OpenDota's latest processed games, newest first. guzz.in only lists wins. */
 async function findGames() {
   const ids = [];
   for (let page = 0; page < PAGES; page++) {
@@ -42,7 +42,7 @@ async function findGames() {
     ids.push(...rows.map((r) => Number(r.match_id)));
   }
   const sql = `select match_id, start_time, duration, radiant_win, avg_rank_tier, radiant_team from public_matches
-    where game_mode = ${MIDWAY} and duration > 600 and match_id in (${ids.join(",")}) order by match_id desc`;
+    where game_mode = ${MIDWAY} and radiant_win = true and duration > 600 and match_id in (${ids.join(",")}) order by match_id desc`;
   const { rows } = await openDota("explorer?sql=" + encodeURIComponent(sql));
   return rows.map((r) => ({ id: r.match_id, start: r.start_time, duration: r.duration, won: r.radiant_win, rank: r.avg_rank_tier, heroes: r.radiant_team }));
 }
@@ -109,7 +109,7 @@ try {
   console.log(`::warning::No new games this time. ${e.message}`); // the saved ones stay, and the next run tries again
 }
 const picked = choose(found, saved, MAX_REPLAYS);
-console.log(`${found.length} processed Midway games found, ${saved.length} already saved, reading ${picked.length}`);
+console.log(`${found.length} processed Midway wins found, ${saved.length} already saved, reading ${picked.length}`);
 
 let failed = 0;
 for (let i = 0; i < picked.length; i += 3) {
